@@ -1,0 +1,37 @@
+name: Apple Silicon desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/apple-silicon-subtitles, main]
+    paths:
+      - 'macos/**'
+      - 'whisperlivekit/**'
+      - 'uv.lock'
+      - '.github/workflows/macos.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          swift --version
+          xcodebuild -version
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install uv==0.13.9
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Compile macOS app
+        working-directory: macos/WhisperLiveKitMac
+        run: swift build -c release
