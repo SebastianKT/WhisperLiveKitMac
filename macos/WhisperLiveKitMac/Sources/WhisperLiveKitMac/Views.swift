@@ -198,7 +198,8 @@ private struct SettingsSidebar: View {
                     }
                 }
 
-                Spacer(minLength: 0)
+                Divider()
+                SubtitleControls(output: model.subtitles)
             }
             .padding(20)
         }

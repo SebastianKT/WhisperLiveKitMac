@@ -14,6 +14,7 @@ final class TranscriptionViewModel: ObservableObject {
             if useEmbedded {
                 modelFamily = "whisper"
                 backend = "mlx-whisper"
+                if language == "server" { language = "auto" }
             }
         }
     }
@@ -86,6 +87,7 @@ final class TranscriptionViewModel: ObservableObject {
         ConfigurationOption(id: "voxtral", title: "Voxtral")
     ]
 
+    let subtitles = SubtitleOutput()
     private let transport = WebSocketTransport()
     private let audioCapture = AudioCapture()
     private let fileStreamer = AudioFileStreamer()
@@ -302,6 +304,7 @@ final class TranscriptionViewModel: ObservableObject {
     }
 
     func clearTranscript() {
+        subtitles.reset()
         lines = []
         bufferTranscription = ""
         bufferDiarization = ""
@@ -504,6 +507,7 @@ final class TranscriptionViewModel: ObservableObject {
         bufferTranscription = update.bufferTranscription ?? ""
         bufferDiarization = update.bufferDiarization ?? ""
         bufferTranslation = update.bufferTranslation ?? ""
+        subtitles.update(lines: lines, pending: [bufferDiarization, bufferTranscription].joined(separator: " "))
         remainingTranscriptionProcessing = update.remainingTimeTranscriptionProcessing ?? update.remainingTimeTranscription ?? 0
         remainingTranscriptionPolicy = update.remainingTimeTranscriptionPolicy ?? 0
         remainingDiarization = update.remainingTimeDiarization ?? 0
@@ -598,6 +602,7 @@ final class TranscriptionViewModel: ObservableObject {
     }
 
     private func fail(_ title: String, detail: String) {
+        subtitles.reset()
         embedded?.finish()
         embedded = nil
         fileStreamTask?.cancel()
