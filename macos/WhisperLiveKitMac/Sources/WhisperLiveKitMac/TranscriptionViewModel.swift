@@ -331,7 +331,9 @@ final class TranscriptionViewModel: ObservableObject {
         if useEmbedded {
             let session = EmbeddedSession()
             embedded = session
-            statusText = "Loading MLX Whisper · First use downloads model weights"
+            statusText = modelSize == "base"
+                ? "Loading the built-in MLX Whisper model"
+                : "Loading MLX Whisper · First use downloads model weights"
             do {
                 let language = modelSize.hasSuffix(".en") ? "en" : serverLanguage
                 for try await message in try session.start(model: modelSize, language: language) {

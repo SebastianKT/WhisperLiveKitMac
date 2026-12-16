@@ -4,11 +4,14 @@ import asyncio
 import json
 import os
 import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 _engine = None
+_runner = None
 
 
 def engine_for(options):
@@ -19,6 +22,7 @@ def engine_for(options):
         backend="mlx-whisper",
         backend_policy="localagreement",
         model_size=options["model"],
+        model_dir=str(Path(__file__).with_name("whisper_base")) if options["model"] == "base" else None,
         lan=options["language"],
         pcm_input=True,
         warmup_file="",
@@ -68,9 +72,12 @@ async def stream(processor, poll, emit):
 
 
 async def session(options, poll, emit):
+    # MLX streams are thread-local. Load weights on the same persistent
+    # executor thread as AudioProcessor's asyncio.to_thread decode calls.
+    engine = await asyncio.to_thread(engine_for, options)
     from whisperlivekit import AudioProcessor
 
-    processor = AudioProcessor(transcription_engine=engine_for(options), mode="full")
+    processor = AudioProcessor(transcription_engine=engine, mode="full")
     await stream(processor, poll, emit)
 
 
@@ -79,7 +86,11 @@ def run(options, poll, publish):
         publish(json.dumps(message, ensure_ascii=False))
 
     try:
-        asyncio.run(session(json.loads(options), poll, emit))
+        global _runner
+        if _runner is None:
+            _runner = asyncio.Runner()
+            _runner.get_loop().set_default_executor(ThreadPoolExecutor(max_workers=1, thread_name_prefix="MLX"))
+        _runner.run(session(json.loads(options), poll, emit))
     except Exception as exc:
         traceback.print_exc()
         emit({"type": "error", "error": str(exc) or type(exc).__name__})

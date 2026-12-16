@@ -37,6 +37,10 @@ struct ContentView: View {
                 dismissButton: .default(Text("OK"))
             )
         }
+        .onDisappear {
+            if model.subtitles.visible { model.subtitles.toggleWindow() }
+            if model.subtitles.sending { model.subtitles.toggleNDI() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .clearTranscriptRequested)) { _ in
             if !model.phase.isBusy {
                 model.clearTranscript()
@@ -113,7 +117,7 @@ private struct SettingsSidebar: View {
                     } else {
                         Picker("Size", selection: $model.modelSize) {
                             ForEach(model.availableModelSizes) { modelSize in
-                                Text(modelSize.title).tag(modelSize.id)
+                                Text(model.useEmbedded && modelSize.id == "base" ? "Base · Built in" : modelSize.title).tag(modelSize.id)
                             }
                         }
                         .pickerStyle(.menu)
@@ -151,16 +155,20 @@ private struct SettingsSidebar: View {
                 }
 
                 SettingsGroup {
-                    Picker("", selection: $model.language) {
-                        ForEach(model.languages, id: \.id) { language in
-                            if !model.useEmbedded || language.id != "server" {
-                                Text(language.title).tag(language.id)
+                    if model.useEmbedded && model.modelSize.hasSuffix(".en") {
+                        Text("English · Fixed by model")
+                    } else {
+                        Picker("", selection: $model.language) {
+                            ForEach(model.languages, id: \.id) { language in
+                                if !model.useEmbedded || language.id != "server" {
+                                    Text(language.title).tag(language.id)
+                                }
                             }
                         }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .disabled(model.phase.isBusy)
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .disabled(model.phase.isBusy || (model.useEmbedded && model.modelSize.hasSuffix(".en")))
                 } label: {
                     SettingsLabel("Language", systemImage: "globe")
                 }

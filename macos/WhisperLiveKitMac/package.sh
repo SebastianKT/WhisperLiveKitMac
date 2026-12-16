@@ -11,16 +11,31 @@ contents="$app/Contents"
 runtime="$contents/Resources/python"
 mkdir -p "$contents/MacOS" "$contents/Resources"
 cp Resources/Info.plist "$contents/"
+mkdir "$stage/AppIcon.iconset"
+swift Resources/Icon.swift "$stage/AppIcon.iconset"
+iconutil -c icns "$stage/AppIcon.iconset" -o "$contents/Resources/AppIcon.icns"
 cp "$root/LICENSE" "$contents/Resources/WhisperLiveKit-LICENSE.txt"
 
 # Keep CPython relocatable. A virtual environment would depend on the build Mac.
-uv python install --no-bin --install-dir "$stage/runtime" 3.12.16
-cp -R "$stage"/runtime/cpython-3.12.16-macos-aarch64-none "$runtime"
 site="$runtime/lib/python3.12/site-packages"
-uv export --directory "$root" --frozen --no-dev --extra mlx-whisper --no-emit-project \
-    --output-file "$stage/deps.txt" >/dev/null
-uv pip install --python "$runtime/bin/python3.12" --target "$site" --link-mode copy \
-    --no-deps --require-hashes --only-binary :all: -r "$stage/deps.txt"
+model="$site/whisper_base"
+if [[ -d "$root/OfflineRuntime" ]]; then
+    cp -R "$root/OfflineRuntime" "$runtime"
+else
+    uv python install --no-bin --install-dir "$stage/runtime" 3.12.16
+    cp -R "$stage/runtime/cpython-3.12.16-macos-aarch64-none" "$runtime"
+    uv export --directory "$root" --frozen --no-dev --extra mlx-whisper --no-emit-project \
+        --output-file "$stage/deps.txt" >/dev/null
+    uv pip install --python "$runtime/bin/python3.12" --target "$site" --link-mode copy \
+        --no-deps --require-hashes --only-binary :all: -r "$stage/deps.txt"
+    mkdir -p "$model"
+    for file in config.json weights.npz; do
+        curl -fsSL --retry 3 -o "$model/$file" \
+            "https://huggingface.co/mlx-community/whisper-base-mlx/resolve/1e3e249fb8d01c655324bd6841b1deadffd6d04c/$file"
+    done
+fi
+(cd "$model" && shasum -a 256 -c "$root/macos/WhisperLiveKitMac/Resources/base.sha256")
+cp Resources/Whisper-LICENSE.txt "$model/LICENSE.txt"
 cp -R "$root/whisperlivekit" "$site/"
 cp Resources/wlk_desktop.py "$site/"
 find "$runtime" -name '*.pyc' -delete
@@ -32,7 +47,7 @@ flags=(-c release --arch arm64 -Xcc -DWLK_EMBED -Xcc "-I$runtime/include/python3
 swift build "${flags[@]}"
 bin="$(swift build "${flags[@]}" --show-bin-path)/WhisperLiveKitMac"
 cp "$bin" "$contents/MacOS/"
-lipo -verify_arch arm64 "$contents/MacOS/WhisperLiveKitMac"
+lipo "$contents/MacOS/WhisperLiveKitMac" -verify_arch arm64
 otool -L "$contents/MacOS/WhisperLiveKitMac" | grep '@rpath/libpython3.12.dylib'
 
 # Sign native wheel extensions and libraries before the enclosing bundle.
@@ -48,3 +63,4 @@ ditto -c -k --keepParent --sequesterRsrc "$app" "$archive"
 unzip -tq "$archive"
 shasum -a 256 "$archive"
 echo "App: $app"
+echo "Archive: $archive"

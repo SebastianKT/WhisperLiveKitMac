@@ -40,7 +40,7 @@ jobs:
       - name: Test and package macOS app
         working-directory: macos/WhisperLiveKitMac
         run: |
-          python3 Tests/test_desktop.py
+          uv run --no-project --python 3.12.16 Tests/test_desktop.py
           swift test
           ./package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

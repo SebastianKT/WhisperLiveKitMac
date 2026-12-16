@@ -1,10 +1,11 @@
 """Tests of the embedded session lifecycle without Metal or a model download."""
 import asyncio
 import sys
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Resources"))
 import wlk_desktop  # noqa: E402
@@ -57,6 +58,33 @@ class DesktopStreamTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "decoder failed"):
             await asyncio.wait_for(wlk_desktop.stream(self.processor, lambda: None, self.messages.append), 2)
         self.processor.cleanup.assert_awaited_once()
+
+
+class WorkerTest(unittest.TestCase):
+    def test_load_and_decode_share_a_worker_across_sessions(self):
+        threads = []
+
+        def track(*args):
+            threads.append(threading.get_ident())
+
+        async def stream(*args):
+            await asyncio.to_thread(track)
+
+        fake = SimpleNamespace(AudioProcessor=lambda **kwargs: object())
+        with (
+            patch.dict(sys.modules, {"whisperlivekit": fake}),
+            patch.object(wlk_desktop, "engine_for", track),
+            patch.object(wlk_desktop, "stream", stream),
+            patch.object(wlk_desktop, "_runner", None),
+        ):
+            try:
+                for _ in range(2):
+                    wlk_desktop.run("{}", None, self.fail)
+            finally:
+                wlk_desktop._runner.close()
+        self.assertEqual(len(threads), 4)
+        self.assertEqual(len(set(threads)), 1)
+        self.assertNotEqual(threads[0], threading.get_ident())
 
 
 if __name__ == "__main__":
