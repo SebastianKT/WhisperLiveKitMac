@@ -41,6 +41,16 @@ cp Resources/wlk_desktop.py "$site/"
 find "$runtime" -name '*.pyc' -delete
 test -f "$site/mlx/lib/mlx.metallib"
 
+# uv sets an absolute install name. Restore it before Swift links the app.
+install_name_tool -id '@rpath/libpython3.12.dylib' "$runtime/lib/libpython3.12.dylib"
+
+# Some locked wheels are universal2. Keep only arm64 before signing.
+while IFS= read -r -d '' library; do
+    if [[ "$(lipo -archs "$library")" != arm64 ]]; then
+        lipo "$library" -thin arm64 -output "$library"
+    fi
+done < <(find "$runtime" -type f \( -name '*.so' -o -name '*.dylib' \) -print0)
+
 flags=(-c release --arch arm64 -Xcc -DWLK_EMBED -Xcc "-I$runtime/include/python3.12"
        -Xlinker "-L$runtime/lib" -Xlinker -lpython3.12
        -Xlinker -rpath -Xlinker '@executable_path/../Resources/python/lib')

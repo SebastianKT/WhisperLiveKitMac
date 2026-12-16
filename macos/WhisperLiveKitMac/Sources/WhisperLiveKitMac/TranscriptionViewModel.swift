@@ -441,7 +441,7 @@ final class TranscriptionViewModel: ObservableObject {
         switch pendingInput {
         case .microphone:
             do {
-                try await audioCapture.start { data, level in
+                try await audioCapture.start { [weak self] data, level in
                     send(data)
                     Task { @MainActor [weak self] in
                         self?.audioLevel = level
