@@ -68,6 +68,13 @@ class TranscriptionEngine:
         return cls._instance
 
     @classmethod
+    def independent(cls, config):
+        """Build an engine owned by one host, without mutating the server singleton."""
+        engine = object.__new__(cls)
+        engine._do_init(config)
+        return engine
+
+    @classmethod
     def reset(cls):
         """Reset the singleton so a new instance can be created.
 

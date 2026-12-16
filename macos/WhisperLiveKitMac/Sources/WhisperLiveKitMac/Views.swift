@@ -54,38 +54,49 @@ private struct SettingsSidebar: View {
                 Text("Settings")
                     .font(.title2.weight(.semibold))
 
-                SettingsGroup {
-                    TextField("ws://localhost:8000/asr", text: $model.endpoint)
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(model.phase.isBusy)
-                } label: {
-                    SettingsLabel("Server", systemImage: "network")
-                }
-
-                SettingsGroup {
-                    Picker("", selection: $model.modelFamily) {
-                        ForEach(model.modelFamilies) { family in
-                            Text(family.title).tag(family.id)
-                        }
+                if EmbeddedSession.available {
+                    Picker("Engine", selection: $model.useEmbedded) {
+                        Text("On Mac · MLX").tag(true)
+                        Text("Server").tag(false)
                     }
                     .pickerStyle(.segmented)
-                    .labelsHidden()
                     .disabled(model.phase.isBusy)
-                } label: {
-                    SettingsLabel("Model family", systemImage: "square.stack.3d.up")
                 }
 
-                SettingsGroup {
-                    Picker("", selection: $model.backend) {
-                        ForEach(model.availableBackends) { backend in
-                            Text(backend.title).tag(backend.id)
-                        }
+                if !model.useEmbedded {
+                    SettingsGroup {
+                        TextField("ws://localhost:8000/asr", text: $model.endpoint)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(model.phase.isBusy)
+                    } label: {
+                        SettingsLabel("Server", systemImage: "network")
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .disabled(model.phase.isBusy)
-                } label: {
-                    SettingsLabel("Backend", systemImage: "server.rack")
+
+                    SettingsGroup {
+                        Picker("", selection: $model.modelFamily) {
+                            ForEach(model.modelFamilies) { family in
+                                Text(family.title).tag(family.id)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .disabled(model.phase.isBusy)
+                    } label: {
+                        SettingsLabel("Model family", systemImage: "square.stack.3d.up")
+                    }
+
+                    SettingsGroup {
+                        Picker("", selection: $model.backend) {
+                            ForEach(model.availableBackends) { backend in
+                                Text(backend.title).tag(backend.id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .disabled(model.phase.isBusy)
+                    } label: {
+                        SettingsLabel("Backend", systemImage: "server.rack")
+                    }
                 }
 
                 SettingsGroup {
@@ -113,72 +124,78 @@ private struct SettingsSidebar: View {
                     SettingsLabel("Size", systemImage: "cpu")
                 }
 
-                SettingsGroup {
-                    if model.availableStreamingStrategies.count > 1 {
-                        Picker("", selection: $model.streamingStrategy) {
-                            ForEach(model.availableStreamingStrategies) { strategy in
-                                Text(strategy.title).tag(strategy.id)
+                if !model.useEmbedded {
+                    SettingsGroup {
+                        if model.availableStreamingStrategies.count > 1 {
+                            Picker("", selection: $model.streamingStrategy) {
+                                ForEach(model.availableStreamingStrategies) { strategy in
+                                    Text(strategy.title).tag(strategy.id)
+                                }
                             }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .disabled(model.phase.isBusy)
-                    } else {
-                        Picker("", selection: $model.streamingStrategy) {
-                            ForEach(model.availableStreamingStrategies) { strategy in
-                                Text(strategy.title).tag(strategy.id)
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .disabled(model.phase.isBusy)
+                        } else {
+                            Picker("", selection: $model.streamingStrategy) {
+                                ForEach(model.availableStreamingStrategies) { strategy in
+                                    Text(strategy.title).tag(strategy.id)
+                                }
                             }
+                            .pickerStyle(.menu)
+                            .labelsHidden()
+                            .disabled(true)
                         }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                        .disabled(true)
+                    } label: {
+                        SettingsLabel("Streaming strategy", systemImage: "timeline.selection")
                     }
-                } label: {
-                    SettingsLabel("Streaming strategy", systemImage: "timeline.selection")
                 }
 
                 SettingsGroup {
                     Picker("", selection: $model.language) {
                         ForEach(model.languages, id: \.id) { language in
-                            Text(language.title).tag(language.id)
+                            if !model.useEmbedded || language.id != "server" {
+                                Text(language.title).tag(language.id)
+                            }
                         }
                     }
                     .pickerStyle(.menu)
                     .labelsHidden()
-                    .disabled(model.phase.isBusy)
+                    .disabled(model.phase.isBusy || (model.useEmbedded && model.modelSize.hasSuffix(".en")))
                 } label: {
                     SettingsLabel("Language", systemImage: "globe")
                 }
 
-                SettingsGroup {
-                    Toggle("Diarization", isOn: $model.diarization)
-                        .disabled(model.phase.isBusy)
-                    Toggle("Punctuation split", isOn: $model.punctuationSplit)
-                        .disabled(model.phase.isBusy || !model.diarization)
-                } label: {
-                    SettingsLabel("Options", systemImage: "switch.2")
-                }
-
-                SettingsGroup {
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(model.localServerCommand)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .lineLimit(4)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Spacer(minLength: 0)
-
-                        Button {
-                            model.copyServerCommand()
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Copy")
+                if !model.useEmbedded {
+                    SettingsGroup {
+                        Toggle("Diarization", isOn: $model.diarization)
+                            .disabled(model.phase.isBusy)
+                        Toggle("Punctuation split", isOn: $model.punctuationSplit)
+                            .disabled(model.phase.isBusy || !model.diarization)
+                    } label: {
+                        SettingsLabel("Options", systemImage: "switch.2")
                     }
-                } label: {
-                    SettingsLabel("Local command", systemImage: "terminal")
+
+                    SettingsGroup {
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(model.localServerCommand)
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                                .lineLimit(4)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Spacer(minLength: 0)
+
+                            Button {
+                                model.copyServerCommand()
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Copy")
+                        }
+                    } label: {
+                        SettingsLabel("Local command", systemImage: "terminal")
+                    }
                 }
 
                 Spacer(minLength: 0)

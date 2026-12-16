@@ -9,8 +9,17 @@ struct ConfigurationOption: Identifiable, Hashable {
 
 @MainActor
 final class TranscriptionViewModel: ObservableObject {
+    @Published var useEmbedded = EmbeddedSession.available {
+        didSet {
+            if useEmbedded {
+                modelFamily = "whisper"
+                backend = "mlx-whisper"
+            }
+        }
+    }
+    private var embedded: EmbeddedSession?
     @Published var endpoint = "ws://localhost:8000/asr"
-    @Published var language = "server"
+    @Published var language = EmbeddedSession.available ? "auto" : "server"
     @Published var modelFamily = "whisper" {
         didSet {
             normalizeConfiguration()
@@ -64,6 +73,9 @@ final class TranscriptionViewModel: ObservableObject {
         ("it", "Italian"),
         ("pt", "Portuguese"),
         ("nl", "Dutch"),
+        ("no", "Norwegian"),
+        ("sv", "Swedish"),
+        ("da", "Danish"),
         ("ja", "Japanese"),
         ("zh", "Chinese")
     ]
@@ -309,9 +321,25 @@ final class TranscriptionViewModel: ObservableObject {
     }
 
     private func startSession(input: SessionInput) async {
+        guard canStart else { return }
         clearTranscript()
         pendingInput = input
         phase = .connecting
+        if useEmbedded {
+            let session = EmbeddedSession()
+            embedded = session
+            statusText = "Loading MLX Whisper · First use downloads model weights"
+            do {
+                let language = modelSize.hasSuffix(".en") ? "en" : serverLanguage
+                for try await message in try session.start(model: modelSize, language: language) {
+                    guard embedded === session else { break }
+                    await handle(message)
+                }
+            } catch {
+                if embedded === session { fail("MLX session failed", detail: error.localizedDescription) }
+            }
+            return
+        }
         statusText = "Connecting to \(endpoint)"
 
         do {
@@ -335,27 +363,7 @@ final class TranscriptionViewModel: ObservableObject {
     }
 
     private func stopRecording() {
-        guard phase == .recording || phase == .simulatingFile else {
-            return
-        }
-
-        isFileSimulationPaused = false
-        fileStreamTask?.cancel()
-        fileStreamTask = nil
-        audioCapture.stop()
-        audioLevel = 0
-        phase = .finalizing
-        statusText = "Finalizing audio"
-
-        Task {
-            do {
-                try await transport.sendEndOfAudio()
-            } catch {
-                await MainActor.run {
-                    fail("Could not finalize audio", detail: error.localizedDescription)
-                }
-            }
-        }
+        finishInputStream()
     }
 
     private func finishInputStream() {
@@ -370,6 +378,11 @@ final class TranscriptionViewModel: ObservableObject {
         audioLevel = 0
         phase = .finalizing
         statusText = "Finalizing audio"
+
+        if let embedded {
+            embedded.finish()
+            return
+        }
 
         Task {
             do {
@@ -389,6 +402,7 @@ final class TranscriptionViewModel: ObservableObject {
         case .update(let update):
             handle(update)
         case .readyToStop:
+            embedded = nil
             audioCapture.stop()
             fileStreamTask?.cancel()
             fileStreamTask = nil
@@ -411,13 +425,19 @@ final class TranscriptionViewModel: ObservableObject {
             return
         }
 
+        let send: @Sendable (Data) -> Void = { [embedded, transport] data in
+            if let embedded {
+                embedded.append(data)
+            } else {
+                Task { await transport.sendAudio(data) }
+            }
+        }
+
         switch pendingInput {
         case .microphone:
             do {
-                try await audioCapture.start { [transport] data, level in
-                    Task {
-                        await transport.sendAudio(data)
-                    }
+                try await audioCapture.start { data, level in
+                    send(data)
                     Task { @MainActor [weak self] in
                         self?.audioLevel = level
                     }
@@ -435,7 +455,7 @@ final class TranscriptionViewModel: ObservableObject {
             statusText = simulationStatusText(for: url.lastPathComponent)
             startTimer()
 
-            fileStreamTask = Task { [weak self, transport, fileStreamer] in
+            fileStreamTask = Task { [weak self, fileStreamer] in
                 do {
                     try await fileStreamer.streamRealtime(
                         url: url,
@@ -445,9 +465,7 @@ final class TranscriptionViewModel: ObservableObject {
                             }
                         }
                     ) { data, level in
-                        Task {
-                            await transport.sendAudio(data)
-                        }
+                        send(data)
                         Task { @MainActor [weak self] in
                             self?.audioLevel = level
                         }
@@ -468,7 +486,7 @@ final class TranscriptionViewModel: ObservableObject {
 
     private func handle(_ update: TranscriptionUpdate) {
         if let error = update.error, !error.isEmpty {
-            fail("Server error", detail: error)
+            fail(useEmbedded ? "MLX transcription failed" : "Server error", detail: error)
             return
         }
 
@@ -580,6 +598,10 @@ final class TranscriptionViewModel: ObservableObject {
     }
 
     private func fail(_ title: String, detail: String) {
+        embedded?.finish()
+        embedded = nil
+        fileStreamTask?.cancel()
+        fileStreamTask = nil
         audioCapture.stop()
         stopTimer()
         audioLevel = 0

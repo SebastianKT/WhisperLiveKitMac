@@ -11,8 +11,11 @@ let package = Package(
         .executable(name: "WhisperLiveKitMac", targets: ["WhisperLiveKitMac"])
     ],
     targets: [
+        .target(name: "DesktopBridge"),
+        .testTarget(name: "WhisperLiveKitMacTests", dependencies: ["WhisperLiveKitMac"]),
         .executableTarget(
             name: "WhisperLiveKitMac",
+            dependencies: ["DesktopBridge"],
             path: "Sources/WhisperLiveKitMac",
             linkerSettings: [
                 .unsafeFlags([

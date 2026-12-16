@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,11 +27,24 @@ jobs:
       - name: Check toolchain
         run: |
           test "$(uname -m)" = arm64
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort | tail -1)
+          if [ -n "$xcode" ]; then
+            export DEVELOPER_DIR="$xcode/Contents/Developer"
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
           swift --version
           xcodebuild -version
           python3 -m venv "$RUNNER_TEMP/tools"
           "$RUNNER_TEMP/tools/bin/pip" install uv==0.13.9
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-      - name: Compile macOS app
+      - name: Test and package macOS app
         working-directory: macos/WhisperLiveKitMac
-        run: swift build -c release
+        run: |
+          swift test
+          ./package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: WhisperLiveKit-Apple-Silicon
+          path: macos/WhisperLiveKitMac/dist/WhisperLiveKit-arm64.zip
+          if-no-files-found: error
+          compression-level: 0
